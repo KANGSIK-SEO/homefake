@@ -1,0 +1,7 @@
+[Pass] Linear 상대 오차 2.2e-10 (허용 1e-5)
+[Pass] ReLU 상대 오차 1.4e-10 (허용 1e-5)
+[Info] ReLU x=0 역전파 값: 0.0 (정의: x>0일 때만 1, x<=0일 때 0)
+[Pass] Sigmoid 상대 오차 2.2e-10 (허용 1e-5)
+[Pass] Softmax 상대 오차 2.6e-10 (허용 1e-5)
+[Pass] CrossEntropy 상대 오차 5.5e-10 (허용 1e-5)
+5/5 항목 통과, 최대 상대 오차 5.5e-10

@@ -1,0 +1,6 @@
+epoch 0 loss 0.3009
+epoch 250 loss 0.0003
+epoch 500 loss 0.0001
+epoch 750 loss 0.0000
+epoch 999 loss 0.0000
+final loss: 0.0000
