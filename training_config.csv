@@ -8,3 +8,8 @@ lr03,adamw,he,0.3,90,cosine,0.01,1.0,32,20,11,0.3961,0.825,sweep
 lr1,adamw,he,1.0,90,cosine,0.01,1.0,32,20,11,2.3093,0.067,sweep
 collapse,adamw,he,0.3,0,constant,0.01,0,32,20,11,1.3730,0.415,collapse
 fixcosine,adamw,he,0.3,0,cosine,0.01,0,32,20,11,0.5679,0.816,fix
+lion003,lion,he,0.003,90,cosine,0.01,1.0,32,20,11,0.2967,0.964,bonus
+bonus_warmup0,adamw,he,0.03,0,cosine,0.01,1.0,32,20,11,0.1001,0.972,bonus
+bonus_warmup200,adamw,he,0.03,200,cosine,0.01,1.0,32,20,11,0.1021,0.975,bonus
+bonus_wd0.0,adamw,he,0.03,90,cosine,0.0,1.0,32,20,11,0.1133,0.978,bonus
+bonus_wd0.1,adamw,he,0.03,90,cosine,0.1,1.0,32,20,11,0.0909,0.972,bonus

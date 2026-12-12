@@ -1,4 +1,7 @@
-"""레이어(Linear, ReLU, Sigmoid, Softmax, Dropout)와 손실 함수(MSE, CrossEntropy)."""
+"""레이어(Linear, ReLU, Sigmoid, Softmax, Dropout, 보너스 GELU/SiLU/Tanh/SwiGLU)와
+손실 함수(MSE, CrossEntropy)."""
+
+import math
 
 import numpy as np
 
@@ -86,6 +89,85 @@ class Softmax:
 
     def parameters(self):
         return []
+
+
+class Tanh:
+    """보너스: Xavier 초기화 비교용 활성화 함수."""
+
+    def __call__(self, x):
+        t = np.tanh(x.data)
+        out = Tensor(t, requires_grad=x.requires_grad, _prev=(x,), _op="tanh")
+
+        def _backward():
+            if x.requires_grad:
+                Tensor._add_grad(x, out.grad * (1.0 - t * t))
+
+        out._backward = _backward
+        return out
+
+    def parameters(self):
+        return []
+
+
+class GELU:
+    """보너스: tanh 근사(GELU) 구현. 0.5*x*(1+tanh(sqrt(2/pi)*(x+0.044715*x^3)))."""
+
+    _C = math.sqrt(2.0 / math.pi)
+
+    def __call__(self, x):
+        xd = x.data
+        inner = self._C * (xd + 0.044715 * xd ** 3)
+        t = np.tanh(inner)
+        cdf = 0.5 * (1.0 + t)
+        out = Tensor(xd * cdf, requires_grad=x.requires_grad, _prev=(x,), _op="gelu")
+
+        def _backward():
+            if x.requires_grad:
+                d_inner = self._C * (1.0 + 3.0 * 0.044715 * xd ** 2)
+                local_grad = cdf + xd * 0.5 * (1.0 - t * t) * d_inner
+                Tensor._add_grad(x, out.grad * local_grad)
+
+        out._backward = _backward
+        return out
+
+    def parameters(self):
+        return []
+
+
+class SiLU:
+    """보너스: SiLU(Swish) = x * sigmoid(x)."""
+
+    def __call__(self, x):
+        s = 1.0 / (1.0 + np.exp(-x.data))
+        out = Tensor(x.data * s, requires_grad=x.requires_grad, _prev=(x,), _op="silu")
+
+        def _backward():
+            if x.requires_grad:
+                local_grad = s * (1.0 + x.data * (1.0 - s))
+                Tensor._add_grad(x, out.grad * local_grad)
+
+        out._backward = _backward
+        return out
+
+    def parameters(self):
+        return []
+
+
+class SwiGLU:
+    """보너스: 게이트 구조라 은닉층 구조가 달라진다. SiLU(xW_gate) * (xW_value)."""
+
+    def __init__(self, in_features, hidden_features, init="he", seed=None):
+        gate_seed = seed
+        value_seed = None if seed is None else seed + 10_000
+        self.gate = Linear(in_features, hidden_features, init=init, seed=gate_seed)
+        self.value = Linear(in_features, hidden_features, init=init, seed=value_seed)
+        self.silu = SiLU()
+
+    def __call__(self, x):
+        return self.silu(self.gate(x)) * self.value(x)
+
+    def parameters(self):
+        return self.gate.parameters() + self.value.parameters()
 
 
 class Dropout:

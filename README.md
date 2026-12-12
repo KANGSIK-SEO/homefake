@@ -50,6 +50,15 @@ python3 train_digits.py --lr 0.3 --warmup 0 --schedule cosine   --clip 0 --run-i
 
 # 6) 그래프 생성 (logs/*.csv 로부터 figures/init_compare.png, figures/lr_collapse.png 생성)
 python3 make_figures.py
+
+# 7) 보너스: Dropout·Adam/AdamW 과적합 비교, 활성화 함수(GELU/SiLU/SwiGLU) 비교,
+#    Xavier 초기화 비교, Lion 옵티마이저 비교, warmup/weight_decay 민감도 (experiment_report.md 4절)
+python3 train_digits.py --hidden-size 256 --epochs 40 --optimizer adam  --weight-decay 0.1 --dropout 0.4 --run-id drop_adam_0.4
+python3 train_digits.py --hidden-size 256 --epochs 40 --optimizer adamw --weight-decay 0.1 --dropout 0.4 --run-id drop_adamw_0.4
+python3 train_digits.py --activation silu    --lr 0.03 --run-id act_silu
+python3 train_digits.py --activation swiglu  --lr 0.03 --run-id act_swiglu
+python3 train_digits.py --init xavier --activation sigmoid --lr 0.03 --run-id xavier_xavier_sigmoid
+python3 train_digits.py --optimizer lion --lr 0.003 --run-id lion003
 ```
 
 모든 스크립트는 `--seed`로 결과가 재현된다(같은 시드·같은 옵션이면 동일한 숫자가 나온다).
@@ -77,6 +86,10 @@ python3 make_figures.py
 | `val_loss`, `val_accuracy` | (출력) | 각각 "final val loss", "final val accuracy" 줄 |
 | `role` | — | `sweep`/`selected`/`collapse`/`fix`/`bonus`, 설정표 작성 시 직접 기록 |
 
+설정표 열에는 없지만 보너스 비교에 쓰는 CLI 옵션: `--activation`(`relu`/`sigmoid`/`tanh`/`gelu`/
+`silu`/`swiglu`, 기본 `relu`), `--dropout`(은닉층 뒤 Dropout 비율, 기본 `0.0`=미사용),
+`--hidden-size`(기본 64, 보너스 과적합 비교에서는 256으로 키움).
+
 ## 4. 모듈 구조
 
 ```
@@ -85,9 +98,11 @@ tensor.py      Tensor 클래스: 사칙연산·행렬곱·sum/mean·exp/log 등 
                실제 역전파 실행은 autograd.py에 위임한다.
 autograd.py    계산 그래프를 위상 정렬(topological sort)한 뒤 역순으로 각 노드의 _backward()를
                호출하는 자동 미분 엔진.
-layer.py       Linear, ReLU, Sigmoid, Softmax, Dropout(보너스) 레이어와 MSE/CrossEntropy 손실.
-               CrossEntropy는 Softmax 레이어를 거치지 않고 logit에서 직접 log-sum-exp로 계산해
-               지수 overflow를 피한다. 가중치 초기화(zero/random/he/xavier)도 여기서 구현한다.
+layer.py       Linear, ReLU, Sigmoid, Softmax 레이어와 MSE/CrossEntropy 손실, 보너스로 Tanh·GELU·
+               SiLU·SwiGLU(게이트 구조라 은닉층 구조가 Linear 2개+SiLU 게이트로 달라짐)·Dropout
+               (Inverted Dropout)을 추가했다. CrossEntropy는 Softmax 레이어를 거치지 않고 logit에서
+               직접 log-sum-exp로 계산해 지수 overflow를 피한다. 가중치 초기화(zero/random/he/xavier)
+               도 여기서 구현한다.
 optimizer.py   AdamW(가중치 감쇠를 θ ← θ - lr*λ*θ 로 직접 적용), 보너스 Adam(감쇠를 기울기에
                더함)·Lion, 전역 L2 노름 기준 clip_grad_norm, warmup+cosine 학습률 스케줄
                (lr_at_step).
@@ -136,8 +151,24 @@ print(x.grad, w.grad, b.grad)
 
 ## 6. 보너스 과제 관련
 
-`layer.py`에 Dropout(Inverted Dropout), `optimizer.py`에 Adam(가중치 감쇠를 기울기에 더하는 방식)과
-Lion, `layer.py`의 `init_weight`에 Xavier 초기화까지 구현은 해 두었지만, 보너스 과제가 요구하는
-비교 실험(Adam vs AdamW 과적합 비교, GELU/SiLU/SwiGLU 추가, Xavier 비교 실험, Lion 수렴 속도 비교,
-warmup/가중치 감쇠 민감도 비교)은 시간 관계상 수행하지 못했다. 필수 요구사항(요구사항 1~8)만
-실행·기록했다.
+필수 요구사항(1~8)에 더해 보너스 1~5를 모두 구현하고 비교 실험까지 실행했다. 상세 수치와 분석은
+`experiment_report.md` 4절, 재현 명령어는 위 2절의 "7) 보너스" 참고.
+
+- **Dropout vs Adam/AdamW**: `layer.py`의 `Dropout`(Inverted Dropout)과 `optimizer.py`의 `Adam`
+  (감쇠를 기울기에 더함, AdamW는 디커플링)을 같은 가중치 감쇠 값에서 비교했다. 감쇠 값이 작을 때는
+  차이가 작지만, 감쇠를 10배(0.1) 키우면 Adam은 수렴 자체가 깨지고(학습 정확도 0.822) AdamW는
+  영향받지 않는다(1.000) — 적용 위치 차이가 감쇠 값이 커질수록 더 크게 드러난다.
+- **GELU/SiLU/SwiGLU**: `layer.py`에 추가하고 `gradient_check.py`에 수치 미분 검증(4/4 통과)을
+  더했다. `train_digits.py --activation {gelu,silu,swiglu}`로 ReLU와 같은 조건에서 비교하면
+  0.975~0.981 사이로 비슷한 성능을 보였다(SiLU가 근소하게 최고).
+- **Xavier 비교**: `init_weight`의 `xavier`(표준편차 `sqrt(2/(n_in+n_out))`)를 He/Random/Zero 비교에
+  네 번째 방식으로 추가하고, Sigmoid/Tanh 활성화에서도 비교했다. 이 엔진·AdamW 조합에서는 같은
+  활성화 안에서 He와 Xavier의 최종 성능 차이가 거의 없었고, 오히려 활성화 함수 자체(특히 Sigmoid의
+  포화)가 초기 손실 스케일에 더 큰 영향을 줬다.
+- **Lion vs AdamW**: `optimizer.py`의 `Lion`(부호 기반 갱신)을 같은 조건에서 비교했다. AdamW가
+  7 epoch만에 수렴하고 검증 손실도 더 낮은(0.098 vs 0.297) 반면, Lion은 20 epoch 내내 서서히
+  좋아지기만 하고 정확도·보정 모두 AdamW를 따라잡지 못했다.
+- **warmup/가중치 감쇠 민감도**: `training_config.csv`에 `bonus` 행 4개(`bonus_warmup0`,
+  `bonus_warmup200`, `bonus_wd0.0`, `bonus_wd0.1`)를 추가했다. peak_lr을 1000배 바꿨을 때
+  정확도가 0.067~0.975까지 요동친 것과 달리, warmup/가중치 감쇠는 0.972~0.978 범위에서만
+  움직여 학습률보다 훨씬 미세한 영향만 준다는 것을 확인했다.

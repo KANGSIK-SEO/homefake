@@ -5,7 +5,7 @@ import argparse
 import numpy as np
 
 from tensor import Tensor
-from layer import Linear, ReLU, Sigmoid, Softmax, cross_entropy_loss
+from layer import Linear, ReLU, Sigmoid, Softmax, Tanh, GELU, SiLU, SwiGLU, cross_entropy_loss
 
 TOL = 1e-5
 EPS = 1e-6
@@ -133,6 +133,53 @@ def main():
     passed_count = sum(1 for p, _ in results if p)
     max_err = max(e for _, e in results)
     print(f"{passed_count}/{len(results)} 항목 통과, 최대 상대 오차 {max_err:.1e}")
+
+    # ---- 보너스: 새로 추가한 활성화 함수(GELU/SiLU/SwiGLU/Tanh)도 같은 방식으로 검증한다 ----
+    bonus_results = []
+
+    tanh_x = Tensor(rng.standard_normal((batch, n_out)), requires_grad=True)
+    tanh_upstream = rng.standard_normal((batch, n_out))
+
+    def forward_tanh():
+        out = Tanh()(tanh_x)
+        return (out * tanh_upstream).sum()
+
+    bonus_results.append(run_case("Tanh(bonus)", forward_tanh, [tanh_x]))
+
+    gelu_x = Tensor(rng.standard_normal((batch, n_out)), requires_grad=True)
+    gelu_upstream = rng.standard_normal((batch, n_out))
+
+    def forward_gelu():
+        out = GELU()(gelu_x)
+        return (out * gelu_upstream).sum()
+
+    bonus_results.append(run_case("GELU(bonus)", forward_gelu, [gelu_x]))
+
+    silu_x = Tensor(rng.standard_normal((batch, n_out)), requires_grad=True)
+    silu_upstream = rng.standard_normal((batch, n_out))
+
+    def forward_silu():
+        out = SiLU()(silu_x)
+        return (out * silu_upstream).sum()
+
+    bonus_results.append(run_case("SiLU(bonus)", forward_silu, [silu_x]))
+
+    swiglu = SwiGLU(n_in, n_out, init="random", seed=args.seed + 2)
+    swiglu_x = Tensor(rng.standard_normal((batch, n_in)), requires_grad=True)
+    swiglu_upstream = rng.standard_normal((batch, n_out))
+
+    def forward_swiglu():
+        out = swiglu(swiglu_x)
+        return (out * swiglu_upstream).sum()
+
+    bonus_results.append(run_case(
+        "SwiGLU(bonus)", forward_swiglu,
+        [swiglu_x, swiglu.gate.W, swiglu.gate.b, swiglu.value.W, swiglu.value.b],
+    ))
+
+    bonus_passed = sum(1 for p, _ in bonus_results if p)
+    bonus_max_err = max(e for _, e in bonus_results)
+    print(f"[보너스] {bonus_passed}/{len(bonus_results)} 항목 통과, 최대 상대 오차 {bonus_max_err:.1e}")
 
     raise SystemExit(0 if passed_count == len(results) else 1)
 
